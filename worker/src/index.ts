@@ -1,10 +1,9 @@
 import { findProblem } from '../../shared/assignment';
 import { buildSystemPrompt } from './prompt';
 import { SOLUTIONS } from './solutions';
+import type { Limiter } from './limiter';
 
-interface RateLimiter {
-  limit(options: { key: string }): Promise<{ success: boolean }>;
-}
+export { Limiter } from './limiter';
 
 export interface Env {
   OPENROUTER_API_KEY: string;
@@ -13,7 +12,13 @@ export interface Env {
   ALLOWED_ORIGINS: string; // comma-separated
   MAX_TOKENS?: string;
   OPENROUTER_URL?: string; // override only for local testing
-  RATE_LIMITER?: RateLimiter;
+  LIMITER: DurableObjectNamespace<Limiter>;
+  /** Chat messages per IP per minute. A classroom behind one NAT shares an IP. */
+  IP_PER_MINUTE?: string;
+  /** Chat messages per day across all students: the hard cost ceiling. */
+  DAILY_CAP?: string;
+  /** Wrong access codes allowed per IP per 15 minutes before that IP is locked out. */
+  MAX_BAD_CODES?: string;
 }
 
 interface ChatMessage {
@@ -22,7 +27,10 @@ interface ChatMessage {
 }
 
 const MAX_MESSAGES = 20;
-const MAX_CHARS = 4000;
+const MAX_CHARS = 4000; // per message
+const MAX_TOTAL_CHARS = 16000; // whole history: bounds the input tokens of one request
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 export default {
@@ -42,18 +50,17 @@ export default {
     }
     if (!allowed.includes(origin)) return json({ error: 'Origin not allowed' }, 403, cors);
 
-    // Rate limit both routes, so the access code can't be brute-forced either.
-    if (env.RATE_LIMITER) {
-      const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-      const { success } = await env.RATE_LIMITER.limit({ key: ip });
-      if (!success) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429, cors);
-    }
+    const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+    const limiter = (name: string) => env.LIMITER.get(env.LIMITER.idFromName(name));
+    const maxBad = Number(env.MAX_BAD_CODES ?? 20);
+    const badCodes = limiter(`bad:${ip}`);
 
-    if (url.pathname === '/verify') {
-      const { code } = (await request.json().catch(() => ({}))) as { code?: unknown };
-      const ok = typeof code === 'string' && !!env.ACCESS_CODE && timingSafeEqual(code, env.ACCESS_CODE);
-      return json({ ok }, ok ? 200 : 401, cors);
+    // Lock out an IP that keeps guessing codes, on both routes.
+    if (await badCodes.isBlocked(maxBad, 15 * MINUTE)) {
+      return json({ error: 'Too many wrong access codes. Try again in 15 minutes.' }, 429, cors);
     }
+    const codeOk = (code: unknown) =>
+      typeof code === 'string' && !!env.ACCESS_CODE && timingSafeEqual(code, env.ACCESS_CODE);
 
     let body: unknown;
     try {
@@ -61,11 +68,21 @@ export default {
     } catch {
       return json({ error: 'Invalid JSON' }, 400, cors);
     }
+    const code = (body as { code?: unknown } | null)?.code;
+    if (!codeOk(code)) {
+      await badCodes.hit(maxBad, 15 * MINUTE);
+      return json(url.pathname === '/verify' ? { ok: false } : { error: 'Wrong access code' }, 401, cors);
+    }
+    if (url.pathname === '/verify') return json({ ok: true }, 200, cors);
+
     const parsed = parseBody(body);
     if (typeof parsed === 'string') return json({ error: parsed }, 400, cors);
 
-    if (!env.ACCESS_CODE || !timingSafeEqual(parsed.code, env.ACCESS_CODE)) {
-      return json({ error: 'Wrong access code' }, 401, cors);
+    if (!(await limiter(`ip:${ip}`).hit(Number(env.IP_PER_MINUTE ?? 60), MINUTE))) {
+      return json({ error: 'Too many messages from this network. Wait a minute and try again.' }, 429, cors);
+    }
+    if (!(await limiter('global').hit(Number(env.DAILY_CAP ?? 3000), DAY))) {
+      return json({ error: 'The tutor has reached its daily limit. Try again tomorrow.' }, 429, cors);
     }
 
     const problem = findProblem(parsed.problemId);
@@ -117,6 +134,14 @@ function parseBody(body: unknown): { code: string; problemId: string; messages: 
     if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') return 'Bad message';
     messages.push({ role, content: content.slice(0, MAX_CHARS) });
   }
+  // Keep the most recent messages that fit in the total budget.
+  let total = 0;
+  let first = messages.length;
+  while (first > 0 && total + messages[first - 1].content.length <= MAX_TOTAL_CHARS) {
+    total += messages[--first].content.length;
+  }
+  messages.splice(0, first);
+  if (messages.length === 0) return 'Message too long';
   if (messages[messages.length - 1].role !== 'user') return 'Last message must be from the student';
   return { code: b.code, problemId: b.problemId, messages };
 }

@@ -92,8 +92,24 @@ A system prompt is a strong nudge, not a guarantee. A determined student may sti
 
 ## Security notes
 
-- The OpenRouter key and the access code exist only as Worker secrets.
-- The Worker rejects other origins, any `system` role from the client, and histories over 20 messages / 4000 characters per message.
-- Rate limit: 60 requests per minute per IP. A whole classroom behind one NAT shares an IP, so adjust it in `wrangler.toml`.
+What protects what:
+
+| Risk | Protection |
+| --- | --- |
+| API key theft | The key exists only as a Worker secret and is never sent to the browser. |
+| Strangers using the tutor | Class access code (Worker secret). 20 wrong codes from one IP in 15 minutes locks that IP out. |
+| Runaway cost | `DAILY_CAP` messages per day for everyone (default 3000). `IP_PER_MINUTE` (default 60). History capped at 20 messages, 4000 characters each, 16 000 in total. `MAX_TOKENS` per reply. **Plus a credit limit on the OpenRouter key: the final backstop.** |
+| Rewriting the tutor's instructions | The system prompt is built in the Worker. A `system` role from the client is rejected. |
+| Answer leaks via the repo or page | `solutions.ts` is gitignored and never bundled into the page. |
+| Script injection in chat | Markdown is sanitized with DOMPurify. The built page carries a Content Security Policy: scripts only from the site, network only to the Worker. |
+| Other websites calling the Worker | CORS allows only `ALLOWED_ORIGINS`. This only stops browsers; scripts can fake the header, so the access code is the real gate. |
+
+The limits are enforced by a Durable Object (`worker/src/limiter.ts`). Cloudflare's built-in rate limiter was tried first; in testing it let 199 of 200 burst requests through.
+
+Things to know:
+- The access code is shared with the whole class, so treat it as semi-public. Use something not guessable (three random words, say), and change it each term with `npx wrangler secret put ACCESS_CODE`.
+- A whole classroom behind one NAT shares one IP, so it shares `IP_PER_MINUTE` and the wrong-code lockout. Raise them in `wrangler.toml` if needed.
+- Anyone with the code can use up `DAILY_CAP` and block the tutor for the day. That bounds the cost, at the price of availability.
+- A system prompt is a strong nudge, not a guarantee. A determined student may still extract an answer.
 - To test without spending credit, set `OPENROUTER_URL` in `.dev.vars` to a local mock that speaks OpenRouter's SSE format. Leave it unset in production.
 - Keep `solutions.ts` out of the public repo (it is gitignored). Back it up somewhere else.

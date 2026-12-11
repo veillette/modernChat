@@ -9,11 +9,18 @@ MAX_TOKENS = "1500"
 # Comma-separated. Replace the first entry with your GitHub Pages origin (no path).
 ALLOWED_ORIGINS = "https://veillette.github.io,http://localhost:5173"
 
-# Per-IP limit: 60 requests per minute. A classroom behind one NAT shares an IP, so keep it generous.
-[[ratelimits]]
-name = "RATE_LIMITER"
-namespace_id = "1001"
-simple = { limit = 60, period = 60 }
+# Limits are enforced by the Limiter Durable Object (src/limiter.ts).
+IP_PER_MINUTE = "60"   # chat messages per IP per minute; a classroom behind one NAT shares an IP
+DAILY_CAP = "3000"     # chat messages per day across everyone: the hard cost ceiling
+MAX_BAD_CODES = "20"   # wrong codes per IP in 15 min before a lockout; shared by a whole classroom NAT
+
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "Limiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Limiter"]
 
 # Secrets (never in this file):
 #   npx wrangler secret put OPENROUTER_API_KEY
