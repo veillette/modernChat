@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "mock": "node scripts/mock-openrouter.ts",
+    "leak-test": "node scripts/leak-test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261209.1",

@@ -6,8 +6,9 @@ compatibility_date = "2026-12-01"
 # Any OpenRouter model id. See https://openrouter.ai/models?q=kimi
 MODEL = "moonshotai/kimi-k2.6"
 MAX_TOKENS = "1500"
-# Comma-separated. Replace the first entry with your GitHub Pages origin (no path).
-ALLOWED_ORIGINS = "https://veillette.github.io,http://localhost:5173"
+# Comma-separated origins (no path): your GitHub Pages origin.
+# Local dev adds http://localhost:5173 through ALLOWED_ORIGINS in .dev.vars, which overrides this.
+ALLOWED_ORIGINS = "https://veillette.github.io"
 
 # Limits are enforced by the Limiter Durable Object (src/limiter.ts).
 IP_PER_MINUTE = "60"   # chat messages per IP per minute; a classroom behind one NAT shares an IP

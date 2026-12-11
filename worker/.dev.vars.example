@@ -1,2 +1,6 @@
 OPENROUTER_API_KEY=sk-or-v1-...
 ACCESS_CODE=physics2026
+# Dev only: the Vite page's origin. Production uses ALLOWED_ORIGINS from wrangler.toml.
+ALLOWED_ORIGINS=http://localhost:5173
+# Optional: test without spending credit (npm run mock, in another terminal).
+# OPENROUTER_URL=http://localhost:8788/api/v1/chat/completions
