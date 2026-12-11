@@ -11,6 +11,11 @@ export interface Counts {
   errors: number;
   /** Assistant turns dropped for a missing or forged signature. */
   dropped: number;
+  /** Replies the student stopped before they finished. */
+  stopped: number;
+  /** Thumbs up and thumbs down that students gave the tutor's replies. */
+  up: number;
+  down: number;
   promptTokens: number;
   completionTokens: number;
   reasoningTokens: number;
@@ -22,6 +27,9 @@ const ZERO: Counts = {
   empty: 0,
   errors: 0,
   dropped: 0,
+  stopped: 0,
+  up: 0,
+  down: 0,
   promptTokens: 0,
   completionTokens: 0,
   reasoningTokens: 0,
@@ -41,7 +49,7 @@ export class Stats extends DurableObject {
     const out: Record<string, Record<string, Counts>> = {};
     for (const [key, counts] of await this.ctx.storage.list<Counts>({ start: since })) {
       const [day, problemId] = key.split('|');
-      (out[day] ??= {})[problemId] = counts;
+      (out[day] ??= {})[problemId] = { ...ZERO, ...counts }; // records from before a field existed
     }
     return out;
   }

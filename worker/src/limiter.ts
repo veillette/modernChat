@@ -26,6 +26,12 @@ export class Limiter extends DurableObject {
     return true;
   }
 
+  /** Milliseconds until the current window ends and the count starts again. */
+  async resetsIn(windowMs: number): Promise<number> {
+    const w = await this.ctx.storage.get<Window>('w');
+    return w ? Math.max(0, w.start + windowMs - Date.now()) : 0;
+  }
+
   /** True if the limit is already reached, without counting anything. */
   async isBlocked(limit: number, windowMs: number): Promise<boolean> {
     return (await this.window(windowMs)).count >= limit;

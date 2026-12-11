@@ -6,6 +6,8 @@ export interface Message {
   content: string;
   /** The Worker's signature on a tutor reply. Unsigned tutor turns are ignored by the Worker. */
   sig?: string;
+  /** The student's thumbs up or down on a tutor reply, kept so they rate each reply once. */
+  rating?: 'up' | 'down';
 }
 
 /** Separates the reply text from the Worker's trailer, `{ sig?, blocked }`. */
@@ -54,20 +56,16 @@ export async function streamReply(
   const res = await fetch(`${WORKER_URL}/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code, problemId, messages, trailer: true }),
+    body: JSON.stringify({
+      code,
+      problemId,
+      messages: messages.map(({ role, content, sig }) => ({ role, content, sig })),
+      trailer: true,
+    }),
     signal,
   });
 
-  if (!res.ok || !res.body) {
-    let msg = `Request failed (${res.status})`;
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) msg = data.error;
-    } catch {
-      /* not JSON */
-    }
-    throw new ChatError(msg, res.status);
-  }
+  if (!res.ok || !res.body) throw await errorFrom(res);
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -97,6 +95,28 @@ export async function streamReply(
     /* no usable trailer: keep the reply unsigned */
   }
   return { role: 'assistant', content: meta.blocked ? BLOCKED_REPLY : full, sig: meta.sig };
+}
+
+/** The Worker's error message for a failed request. */
+async function errorFrom(res: Response): Promise<ChatError> {
+  let msg = `Request failed (${res.status})`;
+  try {
+    const data = (await res.json()) as { error?: string };
+    if (data.error) msg = data.error;
+  } catch {
+    /* not JSON */
+  }
+  return new ChatError(msg, res.status);
+}
+
+/** Send a thumbs up or down on a signed tutor reply. Only the counts are kept, per problem and day. */
+export async function sendFeedback(code: string, problemId: string, reply: Message, rating: 'up' | 'down'): Promise<void> {
+  const res = await fetch(`${WORKER_URL}/feedback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, problemId, rating, content: reply.content, sig: reply.sig }),
+  });
+  if (!res.ok) throw await errorFrom(res);
 }
 
 /** Check an access code without spending any tokens. */

@@ -131,11 +131,55 @@ describe('/stats', () => {
       empty: 0,
       errors: 0,
       dropped: 1,
+      stopped: 0,
+      up: 0,
+      down: 0,
       promptTokens: 4000,
       completionTokens: 600,
       reasoningTokens: 240,
     });
     expect(text).not.toContain('hi');
+  });
+});
+
+describe('/feedback', () => {
+  const stats = async () => {
+    const { text } = await call('/stats?days=1', { headers: { Authorization: `Bearer ${env.STATS_KEY}` } });
+    return JSON.parse(text)[new Date().toISOString().slice(0, 10)];
+  };
+
+  it('counts thumbs up and down on signed replies, per problem', async () => {
+    // p3: its own problem, since the stats object is shared between tests.
+    mockOpenRouter(['Which frame is the lifetime measured in?']);
+    const first = await chat([{ role: 'user', content: 'Help?' }], { problemId: 'p3', trailer: true });
+    const [content, trailer] = first.text.split(RS);
+    const { sig } = JSON.parse(trailer);
+    const rate = (rating: string, extra = {}) =>
+      call('/feedback', { json: { code: 'test-code', problemId: 'p3', rating, content, sig, ...extra } });
+
+    expect((await rate('up')).res.status).toBe(200);
+    expect((await rate('up')).res.status).toBe(200);
+    expect((await rate('down')).res.status).toBe(200);
+    expect(await stats()).toMatchObject({ p3: { messages: 1, up: 2, down: 1 } });
+
+    // The signature is checked: on another problem, on changed text, or with a bad rating it is refused.
+    expect((await rate('up', { problemId: 'p4' })).res.status).toBe(400);
+    expect((await rate('up', { content: `${content}!` })).res.status).toBe(400);
+    expect((await rate('meh')).res.status).toBe(400);
+    expect((await call('/feedback', { json: { code: 'nope', problemId: 'p3', rating: 'up', content, sig } })).res.status).toBe(401);
+    expect((await stats()).p3).toMatchObject({ up: 2, down: 1 });
+    expect((await stats()).p4).toBeUndefined();
+  });
+});
+
+describe('Limiter', () => {
+  it('says how long until its window resets', async () => {
+    const l = env.LIMITER.get(env.LIMITER.idFromName('test-resets-in'));
+    expect(await l.resetsIn(60_000)).toBe(0);
+    await l.hit(1, 60_000);
+    const wait = await l.resetsIn(60_000);
+    expect(wait).toBeGreaterThan(50_000);
+    expect(wait).toBeLessThanOrEqual(60_000);
   });
 });
 

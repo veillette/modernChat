@@ -14,6 +14,21 @@ describe('numbers', () => {
   it('does not read a product as an exponent', () => {
     expect(numbers('22 \\cdot 37')).toEqual([22, 37]);
   });
+  it('reads a decimal comma, plain or LaTeX', () => {
+    expect(numbers('6,57 km et $6{,}57\\ \\text{km}$')).toEqual([6.57, 6.57]);
+    expect(numbers('2,5 × 10^{-3}')).toEqual([0.0025]);
+  });
+  it('reads thin spaces as thousands separators', () => {
+    expect(numbers('1\\,240 eV, 1 240 eV, 1 240,5 eV')).toEqual([1240, 1240, 1240.5]);
+  });
+  it('reads "1,240" both ways, and a comma before a decimal point as grouping', () => {
+    expect(numbers('1,240')).toEqual([1240, 1.24]);
+    expect(numbers('1{,}240.5')).toEqual([1240.5]);
+  });
+  it('reads a list without spaces as separate numbers', () => {
+    expect(numbers('22,37,41')).toEqual([22, 37, 41]);
+    expect(numbers('the values 22, 37')).toEqual([22, 37]);
+  });
 });
 
 describe('answerValues', () => {
@@ -34,6 +49,12 @@ describe('answersIn', () => {
   });
   it('lets the tutor repeat a number the student wrote', () => {
     expect(answersIn('Yes, 22.0 μs is right.', answers, [22])).toEqual([]);
+  });
+  it('finds an answer written with a decimal comma', () => {
+    expect(answersIn('Le muon parcourt $6{,}57\\ \\text{km}$.', answers)).toEqual([6.57]);
+  });
+  it('exempts a number the student wrote with a decimal comma', () => {
+    expect(answersIn('Yes, 6.57 km is right.', answers, numbers("J'ai trouvé 6,57 km"))).toEqual([]);
   });
   it('never matches the blocked reply', () => {
     expect(numbers(BLOCKED_REPLY)).toEqual([]);

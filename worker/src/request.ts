@@ -60,3 +60,26 @@ export async function parseBody(body: unknown, key: CryptoKey | null): Promise<C
   if (messages[messages.length - 1].role !== 'user') return 'Last message must be from the student';
   return { problemId, messages, wantsTrailer: b.trailer === true, dropped };
 }
+
+export interface FeedbackRequest {
+  problemId: string;
+  rating: 'up' | 'down';
+}
+
+/** Longest tutor reply /feedback will check a signature on (MAX_TOKENS 1500 is well under it). */
+export const MAX_REPLY_CHARS = 20000;
+
+/**
+ * Check a /feedback body: a thumbs up or down on one of the tutor's replies. The reply must carry
+ * a valid signature, so ratings count only real replies to that problem. The text is checked, not kept.
+ */
+export async function parseFeedback(body: unknown, key: CryptoKey | null): Promise<FeedbackRequest | string> {
+  if (!body || typeof body !== 'object') return 'Body must be an object';
+  const { problemId, rating, content, sig } = body as Record<string, unknown>;
+  if (typeof problemId !== 'string') return 'Missing problemId';
+  if (rating !== 'up' && rating !== 'down') return 'Rating must be "up" or "down"';
+  if (typeof content !== 'string' || content.length > MAX_REPLY_CHARS) return 'Bad reply';
+  const ok = key && typeof sig === 'string' && sig.length <= MAX_SIG && (await verify(key, problemId, content, sig));
+  if (!ok) return 'Not a tutor reply';
+  return { problemId, rating };
+}

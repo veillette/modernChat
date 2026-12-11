@@ -7,6 +7,7 @@ import {
   clearConversation,
   loadConversation,
   saveConversation,
+  sendFeedback,
   streamReply,
   type Message,
 } from './chat';
@@ -29,6 +30,7 @@ const messagesEl = $<HTMLDivElement>('messages');
 const composer = $<HTMLFormElement>('composer');
 const input = $<HTMLTextAreaElement>('input');
 const sendBtn = $<HTMLButtonElement>('send');
+const stopBtn = $<HTMLButtonElement>('stop');
 const announcer = $<HTMLDivElement>('announcer');
 const dictation = setupDictation($<HTMLButtonElement>('mic'), input, (msg) => showError(msg));
 
@@ -38,6 +40,7 @@ let assignment: Assignment = saved?.assignment ?? ASSIGNMENTS[0];
 let current: Problem = saved?.problem ?? assignment.problems[0];
 let messages: Message[] = [];
 let busy = false;
+let stopping: AbortController | null = null;
 
 // ---------- access gate ----------
 
@@ -105,6 +108,8 @@ function selectAssignment(a: Assignment): void {
     const b = document.createElement('button');
     b.textContent = String(i + 1);
     b.title = p.title;
+    // Screen readers often skip `title`: name the tab after the problem, not its number.
+    b.setAttribute('aria-label', p.title);
     b.dataset.id = p.id;
     b.addEventListener('click', () => selectProblem(p));
     tabs.append(b);
@@ -115,7 +120,12 @@ function selectProblem(p: Problem): void {
   if (busy) return;
   current = p;
   localStorage.setItem(PROBLEM_KEY, p.id);
-  for (const b of tabs.querySelectorAll('button')) b.classList.toggle('active', b.dataset.id === p.id);
+  for (const b of tabs.querySelectorAll('button')) {
+    const active = b.dataset.id === p.id;
+    b.classList.toggle('active', active);
+    if (active) b.setAttribute('aria-current', 'true');
+    else b.removeAttribute('aria-current');
+  }
   problemEl.innerHTML = `<h2>${p.title}</h2><p class="topic">${p.topic}</p>${renderMarkdown(p.statement)}`;
   $('chat-title').textContent = `Tutor: ${p.title.split(' — ')[0]}`;
   messages = loadConversation(p.id);
@@ -128,7 +138,65 @@ function bubble(m: Message): HTMLDivElement {
   const div = document.createElement('div');
   div.className = `msg ${m.role}`;
   div.innerHTML = renderMarkdown(m.content);
+  // Only signed replies can be rated: the Worker checks the signature.
+  if (m.role === 'assistant' && m.sig) div.append(feedbackButtons(m));
   return div;
+}
+
+/** Thumbs up and down under a tutor reply. One rating per reply; the Worker keeps only the counts. */
+function feedbackButtons(m: Message): HTMLDivElement {
+  const row = document.createElement('div');
+  row.className = 'feedback';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Rate this reply');
+  const problemId = current.id;
+  const buttons = (
+    [
+      ['up', '👍', 'Helpful'],
+      ['down', '👎', 'Not helpful'],
+    ] as const
+  ).map(([rating, icon, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = icon;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', async () => {
+      if (m.rating) return;
+      for (const x of buttons) x.disabled = true;
+      try {
+        await sendFeedback(code, problemId, m, rating);
+        m.rating = rating;
+        // The student may have switched problems or cleared the chat meanwhile:
+        // save to the conversation this reply belongs to, and only if it is still there.
+        if (messages.includes(m)) {
+          saveConversation(problemId, messages);
+        } else {
+          const stored = loadConversation(problemId);
+          const same = stored.find((x) => x.role === 'assistant' && x.sig === m.sig);
+          if (same) {
+            same.rating = rating;
+            saveConversation(problemId, stored);
+          }
+        }
+        show();
+        announce('Thanks for the feedback.');
+      } catch (err) {
+        for (const x of buttons) x.disabled = false;
+        if (err instanceof ChatError && err.status === 401) showGate('Your access code is no longer valid.');
+        else showError(err instanceof Error ? err.message : 'Could not send the rating.');
+      }
+    });
+    return b;
+  });
+  const show = () =>
+    buttons.forEach((b, i) => {
+      b.setAttribute('aria-pressed', String(m.rating === (i === 0 ? 'up' : 'down')));
+      b.disabled = !!m.rating;
+    });
+  show();
+  row.append(...buttons);
+  return row;
 }
 
 function renderMessages(): void {
@@ -186,7 +254,9 @@ composer.addEventListener('submit', async (e) => {
   messagesEl.append(replyEl);
 
   busy = true;
-  sendBtn.disabled = true;
+  stopping = new AbortController();
+  sendBtn.hidden = true;
+  stopBtn.hidden = false;
   let frame = 0;
   try {
     const final = await streamReply(code, problemId, messages, (delta) => {
@@ -198,7 +268,7 @@ composer.addEventListener('submit', async (e) => {
           messagesEl.scrollTop = messagesEl.scrollHeight;
         });
       }
-    });
+    }, stopping.signal);
     cancelAnimationFrame(frame);
     if (!final.content.trim()) throw new ChatError('The tutor returned an empty reply. Try again.', 0);
     Object.assign(reply, final);
@@ -214,17 +284,24 @@ composer.addEventListener('submit', async (e) => {
     saveConversation(problemId, messages);
     renderMessages();
     input.value = text;
-    if (err instanceof ChatError && err.status === 401) {
+    if (stopping?.signal.aborted) {
+      // Stopped by the student: their question is back in the box, to edit or resend.
+      announce('Stopped. Your message is back in the box.');
+    } else if (err instanceof ChatError && err.status === 401) {
       showGate('Your access code is no longer valid.');
     } else {
       showError(err instanceof Error ? err.message : 'Something went wrong.');
     }
   } finally {
     busy = false;
-    sendBtn.disabled = false;
+    stopping = null;
+    stopBtn.hidden = true;
+    sendBtn.hidden = false;
     input.focus();
   }
 });
+
+stopBtn.addEventListener('click', () => stopping?.abort());
 
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) {

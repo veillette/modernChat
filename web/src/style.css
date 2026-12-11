@@ -129,6 +129,18 @@ input, textarea {
 }
 .msg.streaming:not(:has(*))::after { content: '…'; color: var(--muted); font-size: 1.4rem; }
 
+/* thumbs up / down under a tutor reply */
+.msg .feedback { display: flex; gap: 0.25rem; margin-top: 0.5rem; }
+.msg .feedback button {
+  padding: 0.15rem 0.45rem; font-size: 0.95rem; line-height: 1.2;
+  background: none; color: var(--muted); border: 1px solid transparent;
+}
+.msg .feedback button:hover:not(:disabled) { border-color: var(--line); }
+.msg .feedback button[aria-pressed='true'] { border-color: var(--accent); background: var(--user); }
+.msg .feedback button:disabled { opacity: 1; }
+.msg .feedback button:disabled:not([aria-pressed='true']) { opacity: 0.35; }
+.composer .stop { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
+
 /* prose: shared by tutor replies and the problem statement */
 .msg, .problem { line-height: 1.65; }
 .msg > :first-child { margin-top: 0; }

@@ -1,4 +1,4 @@
-import { BLOCKED_REPLY, answersIn } from '../../shared/answers';
+import { BLOCKED_REPLY, TRAILING_NUMERAL, answersIn } from '../../shared/answers';
 
 /**
  * Separates the reply text from the trailer: `RS` then JSON `{ sig?, blocked }`. Sent only to
@@ -17,6 +17,7 @@ export interface ReplyResult {
   text: string;
   blocked: boolean;
   usage?: Usage;
+  /** OpenRouter's finish reason, 'error', or 'cancelled' if the client stopped reading. */
   finishReason?: string;
 }
 
@@ -49,6 +50,7 @@ export function replyStream(upstream: ReadableStream<Uint8Array>, opts: ReplyOpt
   let sent = 0;
   let usage: Usage | undefined;
   let finishReason: string | undefined;
+  let finished = false;
 
   const leaks = (t: string) => filtering && answersIn(t, opts.answers, opts.exempt).length > 0;
 
@@ -77,6 +79,7 @@ export function replyStream(upstream: ReadableStream<Uint8Array>, opts: ReplyOpt
     } else if (text.length > sent) {
       controller.enqueue(encoder.encode(text.slice(sent)));
     }
+    finished = true;
     const result: ReplyResult = { text: blocked ? BLOCKED_REPLY : text, blocked, usage, finishReason };
     const trailer = await opts.trailer?.(result);
     if (trailer !== undefined) controller.enqueue(encoder.encode(RS + trailer));
@@ -99,7 +102,7 @@ export function replyStream(upstream: ReadableStream<Uint8Array>, opts: ReplyOpt
         readLines(lines);
 
         // Mid-stream, a trailing number may be incomplete ("6.5" of "6.57"): leave it out.
-        if (leaks(text.replace(/[\d.]+$/, ''))) {
+        if (leaks(text.replace(TRAILING_NUMERAL, ''))) {
           await reader.cancel(); // stop paying for the rest of the reply
           return finish(controller, true);
         }
@@ -113,7 +116,12 @@ export function replyStream(upstream: ReadableStream<Uint8Array>, opts: ReplyOpt
         }
       }
     },
+    // The client went away (the student pressed Stop): still report it, for /stats.
     cancel(reason) {
+      if (!finished) {
+        finished = true;
+        opts.onDone?.({ text, blocked: false, usage, finishReason: 'cancelled' });
+      }
       return reader.cancel(reason);
     },
   });

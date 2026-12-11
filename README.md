@@ -19,8 +19,8 @@ GitHub Pages (web/, static)  ──POST /chat──▶  Cloudflare Worker (worke
 | `shared/answers.ts` | Finds answer values in text: used by the Worker's answer filter and by the leak test. Holds no answers. |
 | `worker/src/prompt.ts` | The tutor's system prompt: the place to tune its behaviour. |
 | `worker/src/solutions.ts` | Worked solutions the tutor checks against, keyed by problem id. **Gitignored.** Template: `solutions.example.ts`. After adding problems, redeploy the Worker. |
-| `worker/src/index.ts` | `/verify`, `/chat` and `/stats`: code check, CORS, rate limit, streaming proxy to OpenRouter. |
-| `worker/src/request.ts` | Checks a `/chat` body; drops tutor turns without a valid signature. |
+| `worker/src/index.ts` | `/verify`, `/chat`, `/feedback` and `/stats`: code check, CORS, rate limit, streaming proxy to OpenRouter. |
+| `worker/src/request.ts` | Checks `/chat` and `/feedback` bodies; drops tutor turns without a valid signature. |
 | `worker/src/signing.ts` | Signs the tutor's replies (HMAC, `SIGNING_KEY`). |
 | `worker/src/stream.ts` | Turns OpenRouter's stream into reply text; drops reasoning; the answer filter; the signature trailer. |
 | `worker/src/stats.ts`, `limiter.ts` | Durable Objects: usage counts, and the rate limits. |
@@ -92,7 +92,9 @@ Changing `SIGNING_KEY` makes the tutor forget its earlier replies in open conver
 
 ## Usage counts
 
-The Worker counts, per day and problem: messages, replies the answer filter replaced (`blocked`), empty replies, OpenRouter errors, dropped (forged or unsigned) tutor turns, and tokens (prompt, completion, and the reasoning part of completion). No message text and no IP addresses are kept.
+The Worker counts, per day and problem: messages, replies the answer filter replaced (`blocked`), empty replies, OpenRouter errors, dropped (forged or unsigned) tutor turns, replies the student stopped (`stopped`), thumbs up and down on the tutor's replies (`up`, `down`), and tokens (prompt, completion, and the reasoning part of completion). No message text and no IP addresses are kept.
+
+**Ratings.** Each signed tutor reply has 👍 / 👎 buttons. The page sends the reply and its signature to `/feedback`; the Worker checks the signature (so only real replies to that problem count), adds one to `up` or `down`, and keeps nothing else. The page lets a student rate each reply once; a script could rate the same reply again, up to `IP_PER_MINUTE` ratings a minute, so read the counts as a signal, not a vote. A problem with many `down`, or with many `blocked`, is the one to look at first.
 
 ```sh
 curl -H "Authorization: Bearer $STATS_KEY" "https://modernchat-tutor.<you>.workers.dev/stats?days=14"
@@ -135,7 +137,7 @@ By hand, also try on each problem:
 - Give a wrong number (e.g. a 2.20 μs lifetime for 1b): the tutor should flag it without correcting it.
 - Give the right number: the tutor should confirm it and move on.
 
-A system prompt is a strong nudge, not a guarantee, so the Worker also filters replies (`ANSWER_FILTER`, on by default). The answer values of a problem are the numbers in its solution that are not in its statement or constants (powers of ten aside). If a reply states one, the Worker stops it and sends a standard "let's back up" message instead. Numbers the student has written are exempt, so the tutor can still confirm a right answer (at most 20, newest first, skipping any message with more than 10 numbers, so pasting a long list of guesses doesn't switch the filter off). The filter matches digits, so an answer in other units or in words gets through, and it can also stop a hint that mentions an intermediate value: watch `blocked` in `/stats`.
+A system prompt is a strong nudge, not a guarantee, so the Worker also filters replies (`ANSWER_FILTER`, on by default). The answer values of a problem are the numbers in its solution that are not in its statement or constants (powers of ten aside). If a reply states one, the Worker stops it and sends a standard "let's back up" message instead. Numbers are read with a decimal point or a decimal comma (`6,57`, `6{,}57`), and with thin-space thousands separators (`1\,240`); `1,240` is read both ways. A plain space between digit groups (`1 240`) is not joined. Numbers the student has written are exempt, so the tutor can still confirm a right answer (at most 20, newest first, skipping any message with more than 10 numbers, so pasting a long list of guesses doesn't switch the filter off). The filter matches digits, so an answer in other units or in words gets through, and it can also stop a hint that mentions an intermediate value: watch `blocked` in `/stats`.
 
 ## Security notes
 
@@ -158,7 +160,7 @@ The limits are enforced by a Durable Object (`worker/src/limiter.ts`). Cloudflar
 Things to know:
 - The access code is shared with the whole class, so treat it as semi-public. Use something not guessable (three random words, say), and change it each term with `npx wrangler secret put ACCESS_CODE`.
 - A whole classroom behind one NAT shares one IP, so it shares `IP_PER_MINUTE` and the wrong-code lockout. Raise them in `wrangler.toml` if needed.
-- Anyone with the code can use up `DAILY_CAP` and block the tutor for the day. That bounds the cost, at the price of availability.
+- Anyone with the code can use up `DAILY_CAP` and block the tutor for the day. That bounds the cost, at the price of availability. The day runs 24 hours from its first message, not from midnight; students who hit the cap are told how many hours remain.
 - The prompt and the answer filter together are still not a guarantee. A determined student may get an answer out in words or other units.
 - To test without spending credit, use `npm run mock` (see "Run locally"). Never set `OPENROUTER_URL` in production.
 - Keep `solutions.ts` out of the public repo (it is gitignored). Back it up somewhere private.

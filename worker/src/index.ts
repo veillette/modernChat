@@ -2,7 +2,7 @@ import { answerValues, numbers } from '../../shared/answers';
 import { findProblem } from '../../shared/assignment';
 import type { Limiter } from './limiter';
 import { buildSystemPrompt } from './prompt';
-import { parseBody } from './request';
+import { parseBody, parseFeedback } from './request';
 import { sign, signingKey } from './signing';
 import { SOLUTIONS } from './solutions';
 import type { Counts, Stats } from './stats';
@@ -53,7 +53,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/health') return json({ ok: true }, 200, cors);
     if (url.pathname === '/stats' && request.method === 'GET') return statsReport(request, url, env);
-    if ((url.pathname !== '/chat' && url.pathname !== '/verify') || request.method !== 'POST') {
+    if (!['/chat', '/verify', '/feedback'].includes(url.pathname) || request.method !== 'POST') {
       return json({ error: 'Not found' }, 404, cors);
     }
     if (!allowed.includes(origin)) return json({ error: 'Origin not allowed' }, 403, cors);
@@ -85,14 +85,36 @@ export default {
 
     const key = await signingKey(env.SIGNING_KEY);
     if (!key) console.error('SIGNING_KEY is not set: dropping every assistant turn');
+    const stats = env.STATS.get(env.STATS.idFromName('global'));
+    const day = new Date().toISOString().slice(0, 10);
+
+    if (url.pathname === '/feedback') {
+      const fb = await parseFeedback(body, key);
+      if (typeof fb === 'string') return json({ error: fb }, 400, cors);
+      if (!findProblem(fb.problemId)) return json({ error: 'Unknown problem' }, 400, cors);
+      if (!(await limiter(`fb:${ip}`).hit(Number(env.IP_PER_MINUTE ?? 60), MINUTE))) {
+        return json({ error: 'Too many ratings from this network. Wait a minute and try again.' }, 429, cors);
+      }
+      await stats.record(day, fb.problemId, fb.rating === 'up' ? { up: 1 } : { down: 1 });
+      return json({ ok: true }, 200, cors);
+    }
+
     const parsed = await parseBody(body, key);
     if (typeof parsed === 'string') return json({ error: parsed }, 400, cors);
 
     if (!(await limiter(`ip:${ip}`).hit(Number(env.IP_PER_MINUTE ?? 60), MINUTE))) {
       return json({ error: 'Too many messages from this network. Wait a minute and try again.' }, 429, cors);
     }
-    if (!(await limiter('global').hit(Number(env.DAILY_CAP ?? 3000), DAY))) {
-      return json({ error: 'The tutor has reached its daily limit. Try again tomorrow.' }, 429, cors);
+    const global = limiter('global');
+    if (!(await global.hit(Number(env.DAILY_CAP ?? 3000), DAY))) {
+      // The day runs from the first message after the last reset, not from midnight.
+      const wait = await global.resetsIn(DAY);
+      const hours = Math.max(1, Math.ceil(wait / (60 * MINUTE)));
+      return json(
+        { error: `The tutor has reached its daily limit. Try again in about ${hours} hour${hours === 1 ? '' : 's'}.` },
+        429,
+        { ...cors, 'Retry-After': String(Math.ceil(wait / 1000)) },
+      );
     }
 
     const found = findProblem(parsed.problemId);
@@ -100,8 +122,6 @@ export default {
     const { assignment, problem } = found;
     const solution = SOLUTIONS[problem.id];
 
-    const stats = env.STATS.get(env.STATS.idFromName('global'));
-    const day = new Date().toISOString().slice(0, 10);
     const record = (add: Partial<Counts>) =>
       ctx.waitUntil(stats.record(day, problem.id, { messages: 1, dropped: parsed.dropped, ...add }).catch(console.error));
 
@@ -141,9 +161,11 @@ export default {
         : undefined,
       onDone: (r) => {
         if (r.blocked) console.log('answer filter blocked a reply', problem.id);
+        const stopped = r.finishReason === 'cancelled';
         record({
           blocked: r.blocked ? 1 : 0,
-          empty: !r.blocked && !r.text.trim() ? 1 : 0,
+          empty: !r.blocked && !stopped && !r.text.trim() ? 1 : 0,
+          stopped: stopped ? 1 : 0,
           errors: r.finishReason === 'error' ? 1 : 0,
           promptTokens: r.usage?.promptTokens ?? 0,
           completionTokens: r.usage?.completionTokens ?? 0,

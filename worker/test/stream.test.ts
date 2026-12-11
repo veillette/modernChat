@@ -49,6 +49,21 @@ describe('replyStream', () => {
     }
   });
 
+  it('blocks an answer with a decimal comma, split across chunks, before sending it', async () => {
+    const reply = 'Bon début. Le muon parcourt $6{,}57\\ \\text{km}$ avant de se désintégrer, en moyenne.';
+    for (const n of [1, 3, 10]) {
+      const { text, result } = await run(events(every(reply, 2)), n, [6.57]);
+      expect(result.blocked).toBe(true);
+      expect(text).not.toContain('57');
+    }
+  });
+
+  it('does not block early on part of a comma number', async () => {
+    // 12 is an answer, but the reply says "12,57": the trailing "12,5" must wait for the rest.
+    const { result } = await run(events(['It is near 12,5', '7 km, not that.']), 1, [12]);
+    expect(result.blocked).toBe(false);
+  });
+
   it('catches an answer at the very end of the reply', async () => {
     const { result } = await run(events(['So tau = ', '22.0']), 2, [22]);
     expect(result.blocked).toBe(true);
@@ -64,6 +79,19 @@ describe('replyStream', () => {
   it('sends the trailer with blocked: true', async () => {
     const { text } = await run(events(['It is 6.57 km.']), 50, [6.57], [], true);
     expect(text.split(RS)[1]).toBe('{"blocked":true}');
+  });
+
+  it('reports a reply the client stopped reading', async () => {
+    let result: ReplyResult | undefined;
+    const out = replyStream(sse(events(every('A long hint that goes on and on and on and on.', 3)), 8), {
+      answers: [],
+      exempt: [],
+      onDone: (r) => (result = r),
+    });
+    const reader = out.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(result?.finishReason).toBe('cancelled');
   });
 
   it('reports an empty reply', async () => {
