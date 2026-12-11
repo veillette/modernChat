@@ -10,6 +10,7 @@ import {
   streamReply,
   type Message,
 } from './chat';
+import { setupDictation } from './dictation';
 import { renderMarkdown } from './render';
 
 const CODE_KEY = 'modernChat:accessCode';
@@ -28,6 +29,7 @@ const messagesEl = $<HTMLDivElement>('messages');
 const composer = $<HTMLFormElement>('composer');
 const input = $<HTMLTextAreaElement>('input');
 const sendBtn = $<HTMLButtonElement>('send');
+const dictation = setupDictation($<HTMLButtonElement>('mic'), input, (msg) => showError(msg));
 
 let code = localStorage.getItem(CODE_KEY) ?? '';
 let current: Problem = PROBLEMS.find((p) => p.id === localStorage.getItem(PROBLEM_KEY)) ?? PROBLEMS[0];
@@ -133,6 +135,7 @@ composer.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = input.value.trim();
   if (!text || busy) return;
+  dictation.cancel();
 
   const problemId = current.id;
   messages.push({ role: 'user', content: text });
