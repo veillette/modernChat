@@ -150,6 +150,23 @@ function showError(text: string): void {
   div.textContent = text;
   messagesEl.append(div);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+  announce(text);
+}
+
+const announcer = $<HTMLDivElement>('announcer');
+
+/** Read text to screen readers once. Math is read from KaTeX's MathML, not its visual HTML or TeX source. */
+function announce(markdownOrText: string, isMarkdown = false): void {
+  let text = markdownOrText;
+  if (isMarkdown) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = renderMarkdown(markdownOrText);
+    tmp.querySelectorAll('.katex-html, annotation').forEach((el) => el.remove());
+    text = tmp.textContent ?? '';
+  }
+  // Clear first, so the same text twice in a row is still read.
+  announcer.textContent = '';
+  setTimeout(() => (announcer.textContent = text.replace(/\s+/g, ' ').trim()), 50);
 }
 
 composer.addEventListener('submit', async (e) => {
@@ -173,7 +190,7 @@ composer.addEventListener('submit', async (e) => {
   sendBtn.disabled = true;
   let frame = 0;
   try {
-    await streamReply(code, problemId, messages, (delta) => {
+    const final = await streamReply(code, problemId, messages, (delta) => {
       reply.content += delta;
       if (!frame) {
         frame = requestAnimationFrame(() => {
@@ -183,10 +200,13 @@ composer.addEventListener('submit', async (e) => {
         });
       }
     });
-    if (!reply.content.trim()) throw new ChatError('The tutor returned an empty reply. Try again.', 0);
+    cancelAnimationFrame(frame);
+    if (!final.content.trim()) throw new ChatError('The tutor returned an empty reply. Try again.', 0);
+    Object.assign(reply, final);
     messages.push(reply);
     saveConversation(problemId, messages);
     renderMessages();
+    announce(`Tutor: ${reply.content}`, true);
   } catch (err) {
     cancelAnimationFrame(frame);
     replyEl.remove();

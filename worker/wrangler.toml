@@ -6,6 +6,11 @@ compatibility_date = "2026-12-01"
 # Any OpenRouter model id. See https://openrouter.ai/models?q=kimi
 MODEL = "moonshotai/kimi-k2.6"
 MAX_TOKENS = "1500"
+# Kimi reasons before replying. Reasoning shares MAX_TOKENS and is billed even though it is hidden;
+# "low" gives it about 20% of the budget. "none" turns it off, "" leaves the model's default.
+REASONING_EFFORT = "low"
+# "on": a reply that states one of the problem's answer values is replaced (src/stream.ts).
+ANSWER_FILTER = "on"
 # Comma-separated origins (no path): your GitHub Pages origin.
 # Local dev adds http://localhost:5173 through ALLOWED_ORIGINS in .dev.vars, which overrides this.
 ALLOWED_ORIGINS = "https://veillette.github.io"
@@ -19,11 +24,22 @@ MAX_BAD_CODES = "20"   # wrong codes per IP in 15 min before a lockout; shared b
 name = "LIMITER"
 class_name = "Limiter"
 
+# Usage counts per day and problem, read with GET /stats (src/stats.ts).
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "Stats"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Limiter"]
 
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Stats"]
+
 # Secrets (never in this file):
 #   npx wrangler secret put OPENROUTER_API_KEY
 #   npx wrangler secret put ACCESS_CODE
+#   npx wrangler secret put SIGNING_KEY   # random; signs the tutor's replies
+#   npx wrangler secret put STATS_KEY     # random; the bearer token for GET /stats
 # For `wrangler dev`, put them in .dev.vars instead (gitignored).

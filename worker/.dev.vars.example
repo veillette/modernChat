@@ -1,5 +1,8 @@
 OPENROUTER_API_KEY=sk-or-v1-...
 ACCESS_CODE=physics2026
+# Any random strings (e.g. openssl rand -base64 32).
+SIGNING_KEY=change-me-signing
+STATS_KEY=change-me-stats
 # Dev only: the Vite page's origin. Production uses ALLOWED_ORIGINS from wrangler.toml.
 ALLOWED_ORIGINS=http://localhost:5173
 # Optional: test without spending credit (npm run mock, in another terminal).
