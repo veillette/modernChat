@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+.env.local
+worker/.dev.vars
+# Answers stay out of the public repo.
+worker/src/solutions.ts

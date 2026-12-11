@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Modern Physics Tutor</title>
+  </head>
+  <body>
+    <div id="gate" class="gate" hidden>
+      <form id="gate-form" class="gate-card">
+        <h1>Modern Physics Tutor</h1>
+        <p>Enter the class access code your instructor gave you.</p>
+        <input id="gate-code" type="password" autocomplete="off" placeholder="Access code" required />
+        <button type="submit">Start</button>
+        <p id="gate-error" class="error" hidden></p>
+      </form>
+    </div>
+
+    <div id="app" class="app" hidden>
+      <header class="topbar">
+        <h1 id="assignment-title"></h1>
+        <button id="sign-out" class="link">Change access code</button>
+      </header>
+      <main class="layout">
+        <section class="assignment">
+          <nav id="problem-tabs" class="tabs" aria-label="Problems"></nav>
+          <article id="problem" class="problem"></article>
+          <aside id="constants" class="constants"></aside>
+        </section>
+        <section class="chat">
+          <div class="chat-head">
+            <span id="chat-title"></span>
+            <button id="reset-chat" class="link">Clear this conversation</button>
+          </div>
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <form id="composer" class="composer">
+            <textarea id="input" rows="3" placeholder="Ask about this problem. Tell the tutor what you've tried. Use $...$ for math." required></textarea>
+            <button id="send" type="submit">Send</button>
+          </form>
+          <p class="note">The tutor gives hints rather than answers. It can make mistakes: check its reasoning.</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
