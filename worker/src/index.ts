@@ -85,8 +85,8 @@ export default {
       return json({ error: 'The tutor has reached its daily limit. Try again tomorrow.' }, 429, cors);
     }
 
-    const problem = findProblem(parsed.problemId);
-    if (!problem) return json({ error: 'Unknown problem' }, 400, cors);
+    const found = findProblem(parsed.problemId);
+    if (!found) return json({ error: 'Unknown problem' }, 400, cors);
 
     const upstream = await fetch(env.OPENROUTER_URL || OPENROUTER_URL, {
       method: 'POST',
@@ -101,7 +101,7 @@ export default {
         max_tokens: Number(env.MAX_TOKENS ?? 1500),
         temperature: 0.4,
         messages: [
-          { role: 'system', content: buildSystemPrompt(problem, SOLUTIONS[problem.id]) },
+          { role: 'system', content: buildSystemPrompt(found.assignment, found.problem, SOLUTIONS[found.problem.id]) },
           ...parsed.messages,
         ],
       }),

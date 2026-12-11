@@ -1,6 +1,6 @@
 # modernChat — a Socratic modern physics tutor
 
-A proof of concept. Students open a web page with a mock modern physics homework (7 problems: relativity, photons, Compton, de Broglie, Bohr, particle in a box) and chat with an open-weight LLM (Kimi, through OpenRouter). The tutor is told to guide rather than solve. It asks what the student tried, gives one hint at a time, and checks the numbers they offer without giving away the answers.
+A proof of concept. Students open a web page with four mock modern physics homeworks (HW1: relativity, photons, Compton, de Broglie, Bohr, particle in a box; HW2: quantum mechanics; HW3: atoms, solids and radiation; HW4: nuclear and particle physics), pick one from the menu at the top, and chat with an open-weight LLM (Kimi, through OpenRouter). The tutor is told to guide rather than solve. It asks what the student tried, gives one hint at a time, and checks the numbers they offer without giving away the answers.
 
 ```
 GitHub Pages (web/, static)  ──POST /chat──▶  Cloudflare Worker (worker/)  ──▶  OpenRouter → Kimi
@@ -15,9 +15,9 @@ GitHub Pages (web/, static)  ──POST /chat──▶  Cloudflare Worker (worke
 
 | Path | What |
 | --- | --- |
-| `shared/assignment.ts` | Problem statements (public). Used by both the page and the Worker. |
+| `shared/assignment.ts` | Assignments and problem statements (public). Used by both the page and the Worker. Problem ids must be unique across assignments. |
 | `worker/src/prompt.ts` | The tutor's system prompt: the place to tune its behaviour. |
-| `worker/src/solutions.ts` | Worked solutions the tutor checks against. **Gitignored.** Template: `solutions.example.ts`. |
+| `worker/src/solutions.ts` | Worked solutions the tutor checks against, keyed by problem id. **Gitignored.** Template: `solutions.example.ts`. After adding problems, redeploy the Worker. |
 | `worker/src/index.ts` | `/verify` and `/chat`: code check, CORS, rate limit, streaming proxy to OpenRouter. |
 | `worker/wrangler.toml` | Model id, allowed origins, rate limit. |
 | `web/` | Vite + TypeScript page (marked, KaTeX, DOMPurify). |

@@ -1,6 +1,6 @@
 import 'katex/dist/katex.min.css';
 import './style.css';
-import { ASSIGNMENT_TITLE, CONSTANTS, PROBLEMS, type Problem } from '../../shared/assignment';
+import { ASSIGNMENTS, findProblem, type Assignment, type Problem } from '../../shared/assignment';
 import {
   ChatError,
   checkCode,
@@ -32,7 +32,9 @@ const sendBtn = $<HTMLButtonElement>('send');
 const dictation = setupDictation($<HTMLButtonElement>('mic'), input, (msg) => showError(msg));
 
 let code = localStorage.getItem(CODE_KEY) ?? '';
-let current: Problem = PROBLEMS.find((p) => p.id === localStorage.getItem(PROBLEM_KEY)) ?? PROBLEMS[0];
+const saved = findProblem(localStorage.getItem(PROBLEM_KEY) ?? '');
+let assignment: Assignment = saved?.assignment ?? ASSIGNMENTS[0];
+let current: Problem = saved?.problem ?? assignment.problems[0];
 let messages: Message[] = [];
 let busy = false;
 
@@ -49,6 +51,7 @@ function showGate(error?: string): void {
 function showApp(): void {
   gate.hidden = true;
   app.hidden = false;
+  selectAssignment(assignment);
   selectProblem(current);
 }
 
@@ -77,16 +80,34 @@ $('sign-out').addEventListener('click', () => {
 
 // ---------- assignment ----------
 
-$('assignment-title').textContent = ASSIGNMENT_TITLE;
-$('constants').innerHTML = renderMarkdown(CONSTANTS);
+const assignmentSelect = $<HTMLSelectElement>('assignment-select');
+for (const a of ASSIGNMENTS) assignmentSelect.add(new Option(a.title, a.id));
 
-for (const p of PROBLEMS) {
-  const b = document.createElement('button');
-  b.textContent = p.id.replace('p', '');
-  b.title = p.title;
-  b.dataset.id = p.id;
-  b.addEventListener('click', () => selectProblem(p));
-  tabs.append(b);
+assignmentSelect.addEventListener('change', () => {
+  const next = ASSIGNMENTS.find((a) => a.id === assignmentSelect.value);
+  if (!next || busy) {
+    assignmentSelect.value = assignment.id;
+    return;
+  }
+  selectAssignment(next);
+  selectProblem(next.problems[0]);
+});
+
+/** Show an assignment's problem tabs and constants. */
+function selectAssignment(a: Assignment): void {
+  assignment = a;
+  assignmentSelect.value = a.id;
+  document.title = `${a.title} · Tutor`;
+  $('constants').innerHTML = renderMarkdown(a.constants);
+  tabs.replaceChildren();
+  a.problems.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.textContent = String(i + 1);
+    b.title = p.title;
+    b.dataset.id = p.id;
+    b.addEventListener('click', () => selectProblem(p));
+    tabs.append(b);
+  });
 }
 
 function selectProblem(p: Problem): void {
