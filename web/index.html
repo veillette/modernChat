@@ -35,7 +35,8 @@
             <span id="chat-title"></span>
             <button id="reset-chat" class="link">Clear this conversation</button>
           </div>
-          <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
+          <!-- Not a live region (role="log" would make it one): it is redrawn whole after every reply. -->
+          <div id="messages" class="messages"></div>
           <!-- Screen readers hear each finished reply once, not every redraw of the conversation. -->
           <div id="announcer" class="sr-only" aria-live="polite"></div>
           <form id="composer" class="composer">

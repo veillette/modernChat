@@ -135,7 +135,7 @@ By hand, also try on each problem:
 - Give a wrong number (e.g. a 2.20 μs lifetime for 1b): the tutor should flag it without correcting it.
 - Give the right number: the tutor should confirm it and move on.
 
-A system prompt is a strong nudge, not a guarantee, so the Worker also filters replies (`ANSWER_FILTER`, on by default). The answer values of a problem are the numbers in its solution that are not in its statement or constants (powers of ten aside). If a reply states one, the Worker stops it and sends a standard "let's back up" message instead. Numbers the student has written are exempt, so the tutor can still confirm a right answer. The filter matches digits, so an answer in other units or in words gets through, and it can also stop a hint that mentions an intermediate value: watch `blocked` in `/stats`.
+A system prompt is a strong nudge, not a guarantee, so the Worker also filters replies (`ANSWER_FILTER`, on by default). The answer values of a problem are the numbers in its solution that are not in its statement or constants (powers of ten aside). If a reply states one, the Worker stops it and sends a standard "let's back up" message instead. Numbers the student has written are exempt, so the tutor can still confirm a right answer (at most 20, newest first, skipping any message with more than 10 numbers, so pasting a long list of guesses doesn't switch the filter off). The filter matches digits, so an answer in other units or in words gets through, and it can also stop a hint that mentions an intermediate value: watch `blocked` in `/stats`.
 
 ## Security notes
 

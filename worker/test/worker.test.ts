@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import worker from '../src/index';
+import worker, { studentNumbers } from '../src/index';
 import { RS } from '../src/stream';
 import { events, sse } from './sse';
 
@@ -136,5 +136,18 @@ describe('/stats', () => {
       reasoningTokens: 240,
     });
     expect(text).not.toContain('hi');
+  });
+});
+
+describe('studentNumbers', () => {
+  const user = (content: string) => ({ role: 'user', content });
+  it('takes the numbers the student wrote, newest first', () => {
+    expect(studentNumbers([user('I got 22.0'), { role: 'assistant', content: '6.57' }, user('and 6.60 km')])).toEqual([6.6, 22]);
+  });
+  it('ignores a message that lists many numbers, and caps the total', () => {
+    const list = Array.from({ length: 50 }, (_, i) => (10 + i * 0.1).toFixed(1)).join(' ');
+    expect(studentNumbers([user(list), user('is it 22.0?')])).toEqual([22]);
+    const many = Array.from({ length: 5 }, (_, j) => user(Array.from({ length: 10 }, (_, i) => `${j}${i}.5`).join(' ')));
+    expect(studentNumbers(many)).toHaveLength(20);
   });
 });

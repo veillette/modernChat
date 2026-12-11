@@ -29,6 +29,7 @@ const messagesEl = $<HTMLDivElement>('messages');
 const composer = $<HTMLFormElement>('composer');
 const input = $<HTMLTextAreaElement>('input');
 const sendBtn = $<HTMLButtonElement>('send');
+const announcer = $<HTMLDivElement>('announcer');
 const dictation = setupDictation($<HTMLButtonElement>('mic'), input, (msg) => showError(msg));
 
 let code = localStorage.getItem(CODE_KEY) ?? '';
@@ -152,8 +153,6 @@ function showError(text: string): void {
   messagesEl.scrollTop = messagesEl.scrollHeight;
   announce(text);
 }
-
-const announcer = $<HTMLDivElement>('announcer');
 
 /** Read text to screen readers once. Math is read from KaTeX's MathML, not its visual HTML or TeX source. */
 function announce(markdownOrText: string, isMarkdown = false): void {

@@ -135,7 +135,7 @@ export default {
     const filterOn = env.ANSWER_FILTER !== 'off' && !!solution;
     const reply = replyStream(upstream.body, {
       answers: filterOn ? answerValues(solution, problem.statement + assignment.constants) : [],
-      exempt: parsed.messages.filter((m) => m.role === 'user').flatMap((m) => numbers(m.content)),
+      exempt: studentNumbers(parsed.messages),
       trailer: parsed.wantsTrailer
         ? async (r) => JSON.stringify({ sig: key ? await sign(key, problem.id, r.text) : undefined, blocked: r.blocked })
         : undefined,
@@ -157,6 +157,23 @@ export default {
     });
   },
 };
+
+/**
+ * Numbers the student wrote, which the tutor may repeat when confirming a result. Capped, so a
+ * pasted list of thousands of numbers can't exempt every possible answer: newest messages first,
+ * skipping any message with more than 10 numbers, 20 numbers in all.
+ */
+export function studentNumbers(messages: { role: string; content: string }[]): number[] {
+  const out: number[] = [];
+  for (const m of [...messages].reverse()) {
+    if (m.role !== 'user') continue;
+    const found = numbers(m.content);
+    if (found.length > 10) continue;
+    out.push(...found.slice(0, 20 - out.length));
+    if (out.length >= 20) break;
+  }
+  return out;
+}
 
 /** GET /stats?days=14 with `Authorization: Bearer <STATS_KEY>`: usage counts per day and problem. */
 async function statsReport(request: Request, url: URL, env: Env): Promise<Response> {
